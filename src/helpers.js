@@ -7,7 +7,7 @@ import {
   visualsOnly,
   layoutOnly,
 } from 'figma-developer-mcp';
-import { fetchFileTree, fetchNode, fetchVariables, downloadImages, fileCacheDir } from './api.js';
+import { fetchFileTree, fetchNodes, fetchVariables, downloadImages, fileCacheDir } from './api.js';
 import { formatDesign, formatScreens, cacheNote } from './format.js';
 import { parseFigmaUrl, assertNodeId, assertDepth } from './url.js';
 import { formatVariables } from './variables.js';
@@ -45,17 +45,24 @@ export async function getScreens(ref, { depth = 2, ...options } = {}) {
   return formatScreens(result.data) + (note ? `\n(${note})` : '');
 }
 
-// Progressive step 2: simplified data for one node subtree.
+// Progressive step 2: simplified subtrees in the requested order.
 // `ref` accepts a fileKey or URL; nodeId falls back to the URL's node-id.
 export async function getNode(ref, nodeId, { depth = 2, fields = 'all', ...options } = {}) {
   const parsed = parseFigmaUrl(ref);
-  const id = nodeId || parsed.nodeId;
-  if (!id) throw new Error('nodeId required (pass one or use a URL containing node-id)');
+  const requested = Array.isArray(nodeId) ? nodeId : nodeId ? [nodeId] : [];
+  const ids = requested.length
+    ? requested.flatMap((id) => String(id).split(',').map((part) => assertNodeId(part.trim())))
+    : parsed.nodeId ? [parsed.nodeId] : [];
+  if (!ids.length) throw new Error('nodeId required (pass one or use a URL containing node-id)');
   // Resolve extractors before touching the network: an unknown --fields must fail fast.
   const extractors = resolveExtractors(fields);
-  const { data, ...meta } = await fetchNode(parsed.fileKey, id, assertDepth(depth), options);
-  const design = await simplifyRawFigmaObject(data, extractors, { maxDepth: depth });
-  return formatDesign(design, { meta });
+  const results = await fetchNodes(parsed.fileKey, ids, assertDepth(depth), options);
+  const outputs = [];
+  for (const { data, ...meta } of results) {
+    const design = await simplifyRawFigmaObject(data, extractors, { maxDepth: depth });
+    outputs.push(formatDesign(design, { meta }));
+  }
+  return outputs.join('\n\n');
 }
 
 // Incremental step: what changed in this file since the last `changed` call.

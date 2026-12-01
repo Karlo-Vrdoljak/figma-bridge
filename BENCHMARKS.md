@@ -4,9 +4,9 @@ Measured 2026-09-20 on macOS (Apple Silicon), Node v25.2.1, home broadband, agai
 community file [`ymWuCHHNU22zse8nVTVmNN`](https://www.figma.com/design/ymWuCHHNU22zse8nVTVmNN/)
 (Food delivery app UI kit, 20+ screens). Each cell is the **median of 3 rounds**.
 
-**Network conditions dominate this table.** Every command makes at least one live call to
-`api.figma.com` (the cache still revalidates `lastModified`), so the latency columns are mostly the
-round trip measured on the day: **718 ms median metadata RTT** for this run, with 489–3100 ms
+**Network conditions dominate this historical table.** The measured version made at least one live
+call to `api.figma.com` per command (it always revalidated `lastModified`), so the latency columns
+are mostly the round trip measured on the day: **718 ms median metadata RTT** for this run, with 489–3100 ms
 observed on the same machine and connection across the session. Read the latency numbers as
 "one network round trip plus ~0.1 s of process start", not as constants. On a fast link they shrink
 together; the *ratios* are what figma-bridge controls.
@@ -84,15 +84,21 @@ and text-heavy files where those patterns are common. `screens` no longer prints
 
 ## Caching behavior
 
-- Repeated queries against an unchanged file are served from the cache, verified by the `(cache hit)`
-  marker. Each invocation still makes one lightweight `?depth=1` metadata call to confirm
-  `lastModified` — that call is the floor on warm latency, and it is why the warm rows are not
-  milliseconds.
+- The warm timings above include a `?depth=1` metadata call. Since 0.5.0, `screens`, `node` and
+  `changed` reuse the last check for 10 minutes by default, so warm hits need no network requests.
 - If that metadata call fails (offline, rate-limited, lost permission) the cached copy is still
   served and labelled `(cache hit, unverified)` instead of failing the command. With no cache to fall
   back on, the original error surfaces.
 - `FIGMA_BRIDGE_CACHE_DIR` overrides the cache location. `bench.sh` uses it to work in a temp
   directory, so running the benchmark never reads or deletes `~/.cache/figma-bridge`.
+
+Request counts for three nodes in one unchanged file at the same depth (mocked, not live timings):
+
+| Read | Before: three separate calls | After: one batched `node` call |
+|---|---:|---:|
+| Three cold nodes | 6 (3 metadata + 3 nodes) | 2 (1 metadata + 1 nodes) |
+| Same three within 10 minutes | 3 (metadata) | 0 |
+| Same three after the TTL | 3 (metadata) | 1 (metadata) |
 
 ## Token cost vs the official Figma MCP route
 
@@ -126,7 +132,7 @@ Sources and limits:
 ## Reproduce
 
 ```bash
-./bench.sh 3   # rounds
+FIGMA_BRIDGE_META_TTL=0 ./bench.sh 3   # rounds; use the historical revalidation policy
 ```
 
 Requires `figma-bridge` and `figma-mcp` on PATH with `~/.config/figma/api-key` (or `$FIGMA_API_KEY`)

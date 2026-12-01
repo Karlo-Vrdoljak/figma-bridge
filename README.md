@@ -57,7 +57,7 @@ One tool covers the whole workflow — outline first, then only what you need:
 
 ```jsonc
 figma({ mode: "screens", ref: "https://www.figma.com/design/<fileKey>/<name>" })   // pages + frames, tiny output
-figma({ mode: "node",    ref: "<fileKey>", nodeId: "1:4", depth: 1, fields: "layout+text" })
+figma({ mode: "node",    ref: "<fileKey>", nodeId: ["1:4", "2:0"], depth: 1, fields: "layout+text" })
 figma({ mode: "changed", ref: "<fileKey>" })                                       // diff vs your last call
 figma({ mode: "variables", ref: "<fileKey>" })                                     // design tokens as CSS vars (Enterprise)
 figma({ mode: "images",  ref: "<fileKey>", nodeIds: ["1:4"], outDir: "assets" })
@@ -130,7 +130,7 @@ cache behavior, batch mode) with methodology and reproduction steps.
 # Progressive: list screens first (tiny output), then fetch only what you need
 figma-bridge screens <fileKey>
 figma-bridge changed <fileKey>          # what moved since the last `changed` call (per-depth snapshots)
-figma-bridge node <fileKey> <nodeId> --depth 1 --fields layout+text
+figma-bridge node <fileKey> 1:4,2:0 --depth 1 --fields layout+text
 figma-bridge variables <fileKey>        # design tokens as CSS custom properties (Enterprise plans)
 figma-bridge images <fileKey> <id1,id2> -o ./assets --format png --scale 2
 
@@ -144,6 +144,9 @@ EOF
 - Full Figma URLs are accepted everywhere — paste the link, no manual fileKey/nodeId extraction:
   `figma-bridge node 'https://www.figma.com/design/<key>/Name?node-id=1-4'`
 - `--fields` presets: `all` (default), `layout+text`, `content`, `visuals`, `layout`
+- Batch node IDs for the same file and depth: `node <fileKey> 1:4,2:0` or `node <fileKey> 1:4 2:0`.
+  In pi, pass an array or a comma-separated `nodeId`. Output follows your ID order.
+  Up to 50 cache misses share one nodes request (fewer for long URLs); each node is cached separately.
 - Agent-facing docs: [skills/figma-bridge/SKILL.md](./skills/figma-bridge/SKILL.md)
 
 ### Cache and freshness

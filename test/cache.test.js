@@ -1,10 +1,10 @@
 // cache.test.js — fetchCached: verified hits, unverified offline fallback, containment.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fetchCached } from '../src/api.js';
+import { fetchCached, fetchNode, fetchNodes } from '../src/api.js';
 
 const KEY = 'FixtureKey1';
 const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -37,6 +37,76 @@ const online = (lastModified, payload) => async (input) => {
   if (url.includes('?depth=1')) return json({ lastModified });
   return json(payload);
 };
+
+function stubNodes(t) {
+  harness(t);
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/frame.json', import.meta.url), 'utf8'));
+  const checks = [];
+  const batches = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname === `/v1/files/${KEY}`) {
+      assert.equal(url.search, '?depth=1');
+      checks.push(url);
+      return json({ lastModified: fixture.lastModified });
+    }
+    assert.equal(url.pathname, `/v1/files/${KEY}/nodes`);
+    assert.equal(url.searchParams.get('depth'), '2');
+    assert.ok(url.href.length <= 7500);
+    const ids = url.searchParams.get('ids').split(',');
+    batches.push(ids);
+    // Return the nodes in reverse order to exercise the caller's ordering.
+    const node = fixture.nodes['1:4'];
+    const nodes = Object.fromEntries([...ids].reverse().map((id) => [id, { ...node, document: { ...node.document, id } }]));
+    return json({ ...fixture, nodes });
+  };
+  return { checks, batches };
+}
+
+test('three cold nodes share one metadata check and one fetch, then hit per-node cache entries', async (t) => {
+  const { checks, batches } = stubNodes(t);
+  const ids = ['2:3', '1:4', '6:7'];
+  const read = (now) => fetchNodes(KEY, ids, 2, { now });
+  const cold = await read(1000);
+  assert.equal(checks.length, 1);
+  assert.deepEqual(batches, [ids]);
+  assert.deepEqual(cold.map(({ data }) => Object.keys(data.nodes)), ids.map((id) => [id]));
+  assert.ok(cold.every(({ cached }) => !cached));
+
+  const single = await fetchNode(KEY, ids[1], 2, { now: 2100 });
+  assert.equal(single.cached, true);
+  assert.deepEqual(single.data, cold[1].data);
+  assert.ok((await read(3000)).every(({ cached, checkedSecondsAgo }) => cached && checkedSecondsAgo === 2));
+  assert.equal(checks.length, 1);
+  assert.deepEqual(batches, [ids]);
+
+  assert.ok((await read(601000)).every(({ cached }) => cached));
+  assert.equal(checks.length, 2);
+  assert.deepEqual(batches, [ids]);
+
+  const mixed = await fetchNodes(KEY, [ids[0], '3:2', ids[0], '4:2'], 2, { now: 602000 });
+  assert.deepEqual(mixed.map(({ cached }) => cached), [true, false, true, false]);
+  assert.equal(checks.length, 2);
+  assert.deepEqual(batches, [ids, ['3:2', '4:2']]);
+});
+
+test('batch chunks after 50 misses with only one metadata check', async (t) => {
+  const { checks, batches } = stubNodes(t);
+  const ids = Array.from({ length: 51 }, (_, i) => `1:${i}`);
+  const results = await fetchNodes(KEY, ids, 2, { now: 1000 });
+  assert.equal(checks.length, 1);
+  assert.deepEqual(batches, [ids.slice(0, 50), ids.slice(50)]);
+  assert.deepEqual(results.map(({ data }) => Object.keys(data.nodes)[0]), ids);
+});
+
+test('batch also chunks long encoded instance ids', async (t) => {
+  const { checks, batches } = stubNodes(t);
+  const ids = Array.from({ length: 20 }, (_, i) => `I1:${i}${';2:3'.repeat(60)}`);
+  await fetchNodes(KEY, ids, 2, { now: 1000 });
+  assert.equal(checks.length, 1);
+  assert.equal(batches.length, 2);
+  assert.deepEqual(batches.flat(), ids);
+});
 
 test('warm cache makes zero fetches until TTL expiry, then only rechecks metadata', async (t) => {
   harness(t);

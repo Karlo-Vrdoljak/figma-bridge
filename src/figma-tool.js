@@ -18,7 +18,7 @@ export { IMAGE_FORMATS };
 
 export const DESCRIPTION = [
   'Read Figma design data without MCP or the Figma desktop app.',
-  'mode=screens lists pages and frames (smallest output), mode=node returns one node subtree',
+  'mode=screens lists pages and frames (smallest output), mode=node returns node subtrees',
   'as compact text, mode=changed diffs the file against your last call (added/removed/modified),',
   'mode=images renders and downloads node images, mode=variables exports design tokens as CSS',
   'custom properties (Enterprise plans only).',
@@ -31,18 +31,20 @@ export function createFigmaTool({ getScreens, getNode, getImages, getChanged, ge
     name: 'figma',
     label: 'Figma',
     description: DESCRIPTION,
-    promptSnippet: 'Read Figma designs: list screens, fetch a node subtree, or download rendered images',
+    promptSnippet: 'Read Figma designs: list screens, fetch node subtrees, or download rendered images',
     promptGuidelines: [
-      'Use figma with mode=screens first to see a file\'s pages and frames cheaply, then mode=node for the specific node you need.',
+      'Use figma with mode=screens first to see a file\'s pages and frames cheaply, then batch the specific nodes you need at the same depth in mode=node.',
       'Use figma with mode=changed when you have looked at this file before — the diff is far cheaper than re-reading it.',
       'Use figma with mode=images only for nodes you will actually use, and pass outDir to keep assets inside the project.',
     ],
     parameters: Type.Object({
       mode: Type.Union(MODES.map((mode) => Type.Literal(mode)), {
-        description: 'screens = page/frame outline; node = one simplified subtree; changed = diff against your last call; images = download rendered images; variables = design tokens as CSS custom properties (Enterprise)',
+        description: 'screens = page/frame outline; node = simplified subtrees; changed = diff against your last call; images = download rendered images; variables = design tokens as CSS custom properties (Enterprise)',
       }),
       ref: Type.String({ description: 'Figma file key or a full Figma URL' }),
-      nodeId: Type.Optional(Type.String({ description: 'Node id like "1:4"; defaults to the URL\'s node-id' })),
+      nodeId: Type.Optional(Type.Union([Type.String(), Type.Array(Type.String())], {
+        description: 'mode=node: one id, comma-separated ids or an array of ids; defaults to the URL\'s node-id',
+      })),
       depth: Type.Optional(Type.Number({ description: 'Tree depth, 1-3 (default 2)' })),
       maxAge: Type.Optional(Type.Number({ minimum: 0, description: 'screens/node/changed: metadata TTL in seconds (0 always checks)' })),
       fresh: Type.Optional(Type.Boolean({ description: 'screens/node/changed: force a metadata check' })),

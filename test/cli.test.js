@@ -84,6 +84,19 @@ test('node prints the simplified subtree', () => {
   assert.ok(stdout.includes('[TEXT] #2:1'), stdout);
 });
 
+test('node accepts comma-separated and repeated positional ids in order', () => {
+  const cache = tmp('fb-cli-cache-');
+  const options = ['--depth', '1', '--fields', 'layout+text'];
+  const first = run(['node', 'FixtureKey1', '2:0,1:4', ...options, '2:0'], { cache });
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(first.stdout.match(/\[FRAME\] "[^"]+" #\d+:\d+/g), [
+    '[FRAME] "Second" #2:0', '[FRAME] "Screen" #1:4', '[FRAME] "Second" #2:0',
+  ]);
+  const warm = run(['node', 'FixtureKey1', '1:4', ...options], { cache, mode: 'down' });
+  assert.equal(warm.status, 0, warm.stderr);
+  assert.match(warm.stdout, /cache hit \(checked \d+s ago\)/);
+});
+
 test('images honors -o and writes the rendered file there', () => {
   const cwd = tmp('fb-cli-cwd-');
   const { status, stdout } = run(['images', 'FixtureKey1', '1:4', '-o', 'custom-out'], { workdir: cwd });

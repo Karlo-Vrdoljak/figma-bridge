@@ -29,7 +29,15 @@ const FILE_TREE = {
 globalThis.fetch = async (input) => {
   const url = String(input);
   if (MODE === 'down') throw new Error('simulated ENETUNREACH');
-  if (url.includes('/nodes?')) return json(FIXTURE);
+  if (url.includes('/nodes?')) {
+    const ids = new URL(url).searchParams.get('ids').split(',');
+    const frames = FILE_TREE.document.children[0].children;
+    const nodes = Object.fromEntries(ids.map((id) => {
+      const frame = frames.find((entry) => entry.id === id);
+      return [id, FIXTURE.nodes[id] ?? (frame ? { document: { ...frame, children: [] } } : null)];
+    }));
+    return json({ ...FIXTURE, nodes });
+  }
   if (url.includes('/v1/images/')) {
     return json({ err: null, images: { '1:4': 'https://s3-alpha-sig.figma.com/stub/1-4.png' } });
   }

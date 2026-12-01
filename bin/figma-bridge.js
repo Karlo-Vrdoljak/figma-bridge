@@ -19,7 +19,7 @@ const VERSION_CMDS = new Set(['version', '-v', '-V', '--version']);
 const USAGE = `figma-bridge — Figma design data for shell-only agents (no MCP, no desktop app)
 
   figma-bridge screens <fileKey|url>                      list pages + top-level frames
-  figma-bridge node <fileKey|url> [nodeId] [--depth 2] [--fields all|layout+text|content|visuals|layout]
+  figma-bridge node <fileKey|url> [id1,id2 ...] [--depth 2] [--fields all|layout+text|content|visuals|layout]
   figma-bridge changed <fileKey|url> [--depth 2]         what changed since the last changed call
   figma-bridge variables <fileKey|url> [--mode Light]    design tokens as CSS custom properties (Enterprise plans)
   figma-bridge images <fileKey|url> [id1,id2] [-o ./assets] [--format png|svg] [--scale 2]
@@ -59,8 +59,8 @@ async function main() {
       break;
     }
     case 'node': {
-      if (!pos[0]) throw new Error('usage: figma-bridge node <fileKey|url> [nodeId]');
-      console.log(await getNode(pos[0], pos[1], {
+      if (!pos[0]) throw new Error('usage: figma-bridge node <fileKey|url> [id1,id2 ...]');
+      console.log(await getNode(pos[0], pos.slice(1), {
         ...cacheOptions,
         depth: flags.depth === true ? undefined : flags.depth,
         fields: flags.fields || 'all',

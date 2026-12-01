@@ -49,6 +49,8 @@ Rules that keep tokens small:
    shallower `depth` — do not page through the spill file into context.
 4. **`images`/`variables` are the only modes that touch the disk or need a plan gate** — everything
    else is read-only text.
+5. **Batch only the nodes you need.** When several IDs in the same file need the same depth and
+   fields, pass them to one `node` call. Results follow your ID order.
 
 ## Tool form (pi)
 
@@ -56,7 +58,7 @@ Rules that keep tokens small:
 figma({
   mode: "screens" | "node" | "changed" | "images" | "variables",
   ref: "<fileKey or full Figma URL>",
-  nodeId: "1:4",          // node: defaults to the URL's node-id
+  nodeId: ["1:4", "2:0"], // node: array or comma-separated string; defaults to the URL's node-id
   depth: 1,                // 1-3, default 2
   maxAge: 600,             // screens/node/changed: override metadata TTL (seconds)
   fresh: false,            // screens/node/changed: set true to force a metadata check
@@ -73,7 +75,7 @@ figma({
 ```bash
 figma-bridge screens <fileKey|url>                     # outline: pages + frames
 figma-bridge changed <fileKey|url> [--depth 2]         # what changed since the last changed call
-figma-bridge node <fileKey|url> [nodeId] --depth 1 --fields layout+text
+figma-bridge node <fileKey|url> 1:4,2:0 --depth 1 --fields layout+text
 figma-bridge variables <fileKey|url> [--mode Dark]     # design tokens as CSS custom properties
 figma-bridge images <fileKey|url> <id1,id2> -o ./assets --format png --scale 2
 
@@ -97,7 +99,7 @@ styles/colours appear under `GLOBAL_VARS`; node ids (`#1:4`) feed back into `nod
 ## Behaviour worth knowing
 
 - **Cache:** `screens`, `node` and `changed` reuse the last metadata check for 10 minutes by default.
-  `cache hit (checked Ns ago)` means no API request was needed. Use `--fresh` (`fresh: true` in pi)
+  `cache hit (checked Ns ago)` means that result needed no API request. Use `--fresh` (`fresh: true` in pi)
   when checking for recent edits, or `--max-age <seconds>` (`maxAge` in pi) to override
   `FIGMA_BRIDGE_META_TTL` for one call. `0` checks every time. If the check fails, cached data is
   marked `cache hit, unverified`. Cache and `changed` snapshots live in `~/.cache/figma-bridge`

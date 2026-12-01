@@ -79,37 +79,36 @@ async function checkFileMeta(fileKey, dir, { maxAge, fresh, now = Date.now() } =
   return { lastModified };
 }
 
-// Fetch raw API JSON, reusing the cached copy when the file's lastModified is unchanged.
-// If the metadata check itself fails (offline, rate-limited, lost permission) the cached
-// copy is still served, flagged `unverified` so callers can say so instead of failing.
-// `kind` distinguishes endpoints (e.g. 'file-depth2', 'nodes-1:4-depth3').
-export async function fetchCached(fileKey, kind, path, options) {
-  const dir = cacheDir(fileKey);
+function cacheEntry(dir, kind) {
   const hash = createHash('sha1').update(kind).digest('hex').slice(0, 12);
   const rawPath = join(dir, `raw-${hash}.json`);
   const metaPath = join(dir, `raw-${hash}.meta`);
-  const cachedCopy = () => JSON.parse(readFileSync(rawPath, 'utf8'));
-  const hasCache = existsSync(rawPath) && existsSync(metaPath);
+  return {
+    read(meta) {
+      if (!existsSync(rawPath) || !existsSync(metaPath)) return;
+      const lastModified = readFileSync(metaPath, 'utf8');
+      if (meta.unverified || meta.lastModified === lastModified) {
+        return { data: JSON.parse(readFileSync(rawPath, 'utf8')), cached: true, ...meta, lastModified };
+      }
+    },
+    store(data, lastModified) {
+      if (lastModified) {
+        // Design data is written readable only by the owner (0o600), like the API key itself.
+        writeFileSync(rawPath, JSON.stringify(data), { mode: 0o600 });
+        writeFileSync(metaPath, lastModified, { mode: 0o600 });
+      }
+      return { data, cached: false, lastModified };
+    },
+  };
+}
 
+// Fetch raw API JSON, reusing the cached copy when lastModified is unchanged (or
+// unverified if the check fails). `kind` distinguishes endpoints and depths.
+export async function fetchCached(fileKey, kind, path, options) {
+  const dir = cacheDir(fileKey);
+  const entry = cacheEntry(dir, kind);
   const meta = await checkFileMeta(fileKey, dir, options);
-  const { lastModified } = meta;
-
-  if (hasCache) {
-    const cachedAt = readFileSync(metaPath, 'utf8');
-    if (meta.unverified) {
-      return { data: cachedCopy(), cached: true, unverified: true, lastModified: cachedAt };
-    }
-    if (cachedAt === lastModified) {
-      return { data: cachedCopy(), cached: true, ...meta };
-    }
-  }
-  const data = await apiFetch(path);
-  if (lastModified) {
-    // Design data is written readable only by the owner (0o600), like the API key itself.
-    writeFileSync(rawPath, JSON.stringify(data), { mode: 0o600 });
-    writeFileSync(metaPath, lastModified, { mode: 0o600 });
-  }
-  return { data, cached: false, lastModified };
+  return entry.read(meta) ?? entry.store(await apiFetch(path), meta.lastModified);
 }
 
 export async function fetchFileMeta(fileKey) {
@@ -126,12 +125,44 @@ export async function fetchFileTree(fileKey, depth = 2, options) {
 }
 
 export async function fetchNode(fileKey, nodeId, depth = 2, options) {
-  return fetchCached(
-    fileKey,
-    `nodes-${nodeId}-depth${depth}`,
-    `/files/${fileKey}/nodes?ids=${encodeURIComponent(nodeId)}&depth=${depth}`,
-    options,
-  );
+  const [result] = await fetchNodes(fileKey, [nodeId], depth, options);
+  return result;
+}
+
+export async function fetchNodes(fileKey, nodeIds, depth = 2, options) {
+  const dir = cacheDir(fileKey);
+  const meta = await checkFileMeta(fileKey, dir, options);
+  const results = new Map();
+  const missing = new Map();
+  for (const id of new Set(nodeIds)) {
+    const entry = cacheEntry(dir, `nodes-${id}-depth${depth}`);
+    const hit = entry.read(meta);
+    if (hit) results.set(id, hit);
+    else missing.set(id, entry);
+  }
+
+  const ids = [...missing.keys()];
+  const prefix = `/files/${fileKey}/nodes?ids=`;
+  const suffix = `&depth=${depth}`;
+  for (let start = 0; start < ids.length;) {
+    // Instance ids can be long; cap the encoded URL as well as the id count.
+    let path = prefix;
+    let end = start;
+    for (; end < ids.length && end - start < 50; end++) {
+      const part = (end === start ? '' : '%2C') + encodeURIComponent(ids[end]);
+      if (API.length + path.length + part.length + suffix.length > 7500) break;
+      path += part;
+    }
+    if (end === start) throw new Error('node id is too long for the Figma request URL');
+    const data = await apiFetch(path + suffix);
+    for (const id of ids.slice(start, end)) {
+      const node = data.nodes && Object.hasOwn(data.nodes, id) ? data.nodes[id] : null;
+      const nodeData = end - start === 1 ? data : { ...data, nodes: { [id]: node } };
+      results.set(id, missing.get(id).store(nodeData, meta.lastModified));
+    }
+    start = end;
+  }
+  return nodeIds.map((id) => results.get(id));
 }
 
 // Image download URLs come from the Figma API response. Validate before fetching so a
