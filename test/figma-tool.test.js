@@ -36,6 +36,7 @@ test('the parameter schema requires mode+ref and enumerates the documented value
   assert.deepEqual(schema.properties.nodeId.anyOf.map((v) => v.type), ['string', 'array']);
   assert.equal(schema.properties.nodeId.anyOf[1].items.type, 'string');
   assert.equal(schema.properties.depth.type, 'number');
+  assert.equal(schema.properties.store.type, 'string');
   assert.equal(schema.additionalProperties, undefined);
 });
 
@@ -70,6 +71,12 @@ test('mode=node forwards comma-separated strings and arrays of ids', async () =>
     await tool.execute('id', { mode: 'node', ref: 'KEY1', nodeId });
     assert.deepEqual(calls.node.at(-1), ['KEY1', nodeId, { depth: 2, fields: 'all' }]);
   }
+});
+
+test('mode=node forwards the store directory relative to the session cwd', async () => {
+  const { tool, calls } = harness();
+  await tool.execute('id', { mode: 'node', ref: 'KEY1', nodeId: '1:4', store: 'notes/figma', fresh: true }, null, null, { cwd: '/tmp/proj' });
+  assert.deepEqual(calls.node, [['KEY1', '1:4', { depth: 2, fresh: true, fields: 'all', store: '/tmp/proj/notes/figma' }]]);
 });
 
 test('mode=images resolves outDir against the session cwd and reports saved files', async () => {

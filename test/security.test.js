@@ -12,6 +12,7 @@ import {
 } from '../src/api.js';
 import { assertDepth } from '../src/url.js';
 import { spillToTempFile } from '../src/truncate.js';
+import { getNode } from '../src/helpers.js';
 
 const json = (obj) => new Response(JSON.stringify(obj), {
   status: 200,
@@ -80,6 +81,62 @@ function netHarness(t) {
   });
   return root;
 }
+
+test('store rejects traversal-looking keys and ids before fetching or writing', async (t) => {
+  const root = netHarness(t);
+  const store = join(root, 'notes');
+  let fetches = 0;
+  globalThis.fetch = async () => { fetches++; throw new Error('unexpected fetch'); };
+  for (const key of ['..', '../outside', '/tmp/escape', 'x\\..\\outside']) {
+    await assert.rejects(() => getNode(key, '1:4', { store }), /invalid fileKey/);
+  }
+  for (const id of ['../../outside', '/tmp/escape', '1:4\\..']) {
+    await assert.rejects(() => getNode('Key1', id, { store }), /invalid nodeId/);
+  }
+  await assert.rejects(
+    () => getNode('https://www.figma.com/design/Key1/Test?node-id=..%2Foutside', undefined, { store }),
+    /invalid nodeId/,
+  );
+  assert.equal(fetches, 0);
+  assert.deepEqual(readdirSync(root), []);
+});
+
+test('store refuses a symlinked fileKey directory, including on fresh reads', { skip: WIN32_SKIP }, async (t) => {
+  const root = netHarness(t);
+  const store = join(root, 'notes');
+  const outside = join(root, 'outside');
+  mkdirSync(store);
+  mkdirSync(outside);
+  symlinkSync(outside, join(store, 'Key1'));
+  let fetches = 0;
+  globalThis.fetch = async () => { fetches++; throw new Error('unexpected fetch'); };
+  for (const fresh of [false, true]) {
+    await assert.rejects(() => getNode('Key1', '1:4', { store, fresh }), /symlinked store path/);
+  }
+  assert.equal(fetches, 0);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test('store creates owner-private directories and files on initial save and refresh', { skip: WIN32_SKIP }, async (t) => {
+  const root = netHarness(t);
+  const store = join(root, 'notes', 'figma');
+  const payload = {
+    name: 'Doc', lastModified: 'T1',
+    nodes: { '1:4': { document: { id: '1:4', name: 'Screen', type: 'FRAME' } } },
+  };
+  globalThis.fetch = async () => json(payload);
+  const dir = join(store, 'Key1');
+  for (const fresh of [false, true]) {
+    await getNode('Key1', '1:4', { store, fresh });
+    for (const folder of [join(root, 'notes'), store, dir]) {
+      assert.equal(statSync(folder).mode & 0o777, 0o700, folder);
+    }
+    assert.deepEqual(readdirSync(dir).sort(), ['1-4.depth2.json', '1-4.depth2.md', 'index.json']);
+    for (const file of readdirSync(dir)) {
+      assert.equal(statSync(join(dir, file)).mode & 0o777, 0o600, file);
+    }
+  }
+});
 
 test('cached raw JSON and downloaded images are written 0o600 (dirs 0o700)', { skip: WIN32_SKIP }, async (t) => {
   const root = netHarness(t);

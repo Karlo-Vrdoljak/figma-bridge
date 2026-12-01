@@ -159,7 +159,26 @@ fails, existing cached data is marked `cache hit, unverified`.
 - `FIGMA_BRIDGE_META_TTL` sets the window in seconds (default: `600`; `0` checks every time).
 - `--max-age <seconds>` overrides the window for one call (`maxAge` in pi).
 - `--fresh` (`fresh: true` in pi) forces a metadata check; use it to pick up recent edits immediately.
-  If the file is unchanged, it still uses the cached data.
+  Without a node store, it still uses the cached data if the file is unchanged.
+
+### Persistent node store
+
+Save design reads alongside your notes so you can reuse them offline or in another session:
+
+```bash
+figma-bridge node <fileKey> 1:4,2:0 --depth 1 --store "$HOME/notes/figma"
+```
+
+Set `FIGMA_BRIDGE_STORE` to use the same directory by default, or pass `store` in pi.
+An exact node and depth match is labelled `stored snapshot` and skips **all** Figma requests.
+Misses use the normal cache and batching. Snapshots never refresh on their own, even if the
+Figma file changes. Repeat the command with `--fresh` (`fresh: true` in pi) to refetch the
+requested nodes and update their snapshots.
+
+Under `<store>/<fileKey>/`, each snapshot has raw `.json` with Figma's `lastModified` and the
+save date, a readable `.md` with all fields, and an entry in `index.json`.
+`--fields` filters only the returned output. Files contain design data; choose a folder
+appropriate for that data, especially if your notes are synced or shared.
 
 ## How it works
 

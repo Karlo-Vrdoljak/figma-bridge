@@ -92,13 +92,14 @@ and text-heavy files where those patterns are common. `screens` no longer prints
 - `FIGMA_BRIDGE_CACHE_DIR` overrides the cache location. `bench.sh` uses it to work in a temp
   directory, so running the benchmark never reads or deletes `~/.cache/figma-bridge`.
 
-Request counts for three nodes in one unchanged file at the same depth (mocked, not live timings):
+Request counts for three nodes in one file at the same depth (mocked, not live timings):
 
 | Read | Before: three separate calls | After: one batched `node` call |
 |---|---:|---:|
 | Three cold nodes | 6 (3 metadata + 3 nodes) | 2 (1 metadata + 1 nodes) |
 | Same three within 10 minutes | 3 (metadata) | 0 |
 | Same three after the TTL | 3 (metadata) | 1 (metadata) |
+| Three nodes already stored, after the file changes | — | 0 with `--store`, even after TTL expiry |
 
 ## Token cost vs the official Figma MCP route
 

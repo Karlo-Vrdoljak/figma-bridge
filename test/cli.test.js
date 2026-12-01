@@ -24,7 +24,7 @@ after(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-function run(args, { workdir, cache, mode = 'ok', input } = {}) {
+function run(args, { workdir, cache, mode = 'ok', store = '', input } = {}) {
   const cwd = workdir || tmp('fb-cli-cwd-');
   const cacheDir = cache || tmp('fb-cli-cache-');
   const proc = spawnSync(process.execPath, ['--import', STUB, BIN, ...args], {
@@ -36,6 +36,7 @@ function run(args, { workdir, cache, mode = 'ok', input } = {}) {
       FIGMA_API_KEY: 'stub-token',
       FIGMA_BRIDGE_CACHE_DIR: cacheDir,
       FIGMA_BRIDGE_META_TTL: '600',
+      FIGMA_BRIDGE_STORE: store,
       FB_STUB_MODE: mode,
     },
   });
@@ -82,6 +83,21 @@ test('node prints the simplified subtree', () => {
   assert.equal(status, 0, stdout);
   assert.ok(stdout.includes('[FRAME] "Screen" #1:4'), stdout);
   assert.ok(stdout.includes('[TEXT] #2:1'), stdout);
+});
+
+test('node --store writes snapshots and FIGMA_BRIDGE_STORE reuses them in a separate process', () => {
+  const store = tmp('fb-cli-store-');
+  const args = ['node', 'FixtureKey1', '1:4,2:0', '--depth', '1'];
+  const first = run([...args, '--store', store], { store: join(store, 'unused') });
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(readFileSync(join(store, 'FixtureKey1', '1-4.depth1.md'), 'utf8').trim(), first.stdout.split('\n\n')[0]);
+  assert.ok(!existsSync(join(store, 'unused')));
+  const offline = run(args, { store, mode: 'down' });
+  assert.equal(offline.status, 0, offline.stderr);
+  assert.equal(offline.stdout.match(/stored snapshot \(Figma lastModified/g).length, 2);
+  const invalid = run([...args, '--store']);
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /--store needs a directory/);
 });
 
 test('node accepts comma-separated and repeated positional ids in order', () => {

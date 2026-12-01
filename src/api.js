@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import { assertFileKey } from './url.js';
+import { assertFileKey, resolveInside } from './url.js';
 
 export function getToken() {
   if (process.env.FIGMA_API_KEY) return process.env.FIGMA_API_KEY;
@@ -34,10 +34,7 @@ function cacheRoot() {
 // Second line of defence: even a validated fileKey must stay inside the cache root.
 function cacheDir(fileKey) {
   const root = resolve(cacheRoot());
-  const dir = resolve(root, fileKey);
-  if (!dir.startsWith(root + sep)) {
-    throw new Error(`refusing to use a cache path outside ${root}: ${dir}`);
-  }
+  const dir = resolveInside(root, fileKey, 'cache');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
@@ -136,7 +133,7 @@ export async function fetchNodes(fileKey, nodeIds, depth = 2, options) {
   const missing = new Map();
   for (const id of new Set(nodeIds)) {
     const entry = cacheEntry(dir, `nodes-${id}-depth${depth}`);
-    const hit = entry.read(meta);
+    const hit = options?.bypassCache ? undefined : entry.read(meta);
     if (hit) results.set(id, hit);
     else missing.set(id, entry);
   }

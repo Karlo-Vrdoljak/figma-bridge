@@ -1,5 +1,14 @@
 // url.js — accept Figma URLs anywhere a fileKey/nodeId is expected, and validate both.
 // URL form: https://www.figma.com/design/<fileKey>/<slug>?node-id=1-4 → nodeId "1:4"
+import { resolve, sep } from 'node:path';
+
+export function resolveInside(root, child, kind) {
+  const path = resolve(root, child);
+  if (path === root || !path.startsWith(root.endsWith(sep) ? root : root + sep)) {
+    throw new Error(`refusing to use a ${kind} path outside ${root}: ${path}`);
+  }
+  return path;
+}
 
 // Figma file keys are base62-ish; node ids are "1:4" or deep/instance forms like "I1:2;3:4".
 const FILE_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;

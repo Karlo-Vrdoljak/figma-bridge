@@ -30,6 +30,8 @@ const USAGE = `figma-bridge — Figma design data for shell-only agents (no MCP,
 Flags accept one or two dashes, so -o ./assets and --o ./assets are equivalent.
 For screens, node and changed: --max-age <seconds> overrides the 600s cache TTL
 (or FIGMA_BRIDGE_META_TTL); --fresh forces a metadata check.
+For node: --store <dir> (or FIGMA_BRIDGE_STORE) reuses saved node snapshots;
+--fresh with a store refetches all requested nodes and updates their snapshots.
 Full URLs are accepted everywhere: nodeId defaults to the URL's node-id.
 
 nodejs mode helpers: getScreens(ref), getNode(ref, nodeId?, opts),
@@ -64,6 +66,7 @@ async function main() {
         ...cacheOptions,
         depth: flags.depth === true ? undefined : flags.depth,
         fields: flags.fields || 'all',
+        store: flags.store,
       }));
       break;
     }

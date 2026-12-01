@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fetchCached, fetchNode, fetchNodes } from '../src/api.js';
+import { getNode } from '../src/helpers.js';
 
 const KEY = 'FixtureKey1';
 const json = (obj) => new Response(JSON.stringify(obj), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -39,29 +40,104 @@ const online = (lastModified, payload) => async (input) => {
 };
 
 function stubNodes(t) {
-  harness(t);
+  const root = harness(t);
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/frame.json', import.meta.url), 'utf8'));
   const checks = [];
   const batches = [];
+  const state = { lastModified: fixture.lastModified, name: 'Screen', depth: '2' };
   globalThis.fetch = async (input) => {
     const url = new URL(input);
     if (url.pathname === `/v1/files/${KEY}`) {
       assert.equal(url.search, '?depth=1');
       checks.push(url);
-      return json({ lastModified: fixture.lastModified });
+      return json({ lastModified: state.lastModified });
     }
     assert.equal(url.pathname, `/v1/files/${KEY}/nodes`);
-    assert.equal(url.searchParams.get('depth'), '2');
+    assert.equal(url.searchParams.get('depth'), state.depth);
     assert.ok(url.href.length <= 7500);
     const ids = url.searchParams.get('ids').split(',');
     batches.push(ids);
     // Return the nodes in reverse order to exercise the caller's ordering.
     const node = fixture.nodes['1:4'];
-    const nodes = Object.fromEntries([...ids].reverse().map((id) => [id, { ...node, document: { ...node.document, id } }]));
-    return json({ ...fixture, nodes });
+    const nodes = Object.fromEntries([...ids].reverse().map((id) => [
+      id, id === '9:9' ? null : { ...node, document: { ...node.document, id, name: state.name } },
+    ]));
+    return json({ ...fixture, lastModified: state.lastModified, nodes });
   };
-  return { checks, batches };
+  return { root, checks, batches, state, fixture };
 }
+
+test('three stored nodes make no requests after the file changes; mixed reads batch only misses', async (t) => {
+  const { root, checks, batches, state, fixture } = stubNodes(t);
+  const store = join(root, 'notes');
+  const path = (name) => join(store, KEY, name);
+  const ids = ['1:4', '2:0', 'I1:2;3:4'];
+  const first = await getNode(KEY, ids, { store, now: 1000, fields: 'layout' });
+  assert.doesNotMatch(first, /text="Hello/);
+  const saved = JSON.parse(readFileSync(path('1-4.depth2.json'), 'utf8'));
+  assert.deepEqual(saved, {
+    fileKey: KEY, nodeId: '1:4', depth: 2, lastModified: fixture.lastModified,
+    savedAt: '1970-01-01T00:00:01.000Z', data: fixture,
+  });
+  const md = readFileSync(path('1-4.depth2.md'), 'utf8');
+  assert.match(md, /text="Hello/);
+  assert.equal(checks.length, 1);
+  assert.deepEqual(batches, [ids]);
+
+  state.lastModified = '2027-01-01T00:00:00Z';
+  state.name = 'Edited';
+  const stored = await getNode(KEY, ids, { store, now: 601000, maxAge: 0 });
+  const note = `stored snapshot (Figma lastModified ${fixture.lastModified}, saved ${saved.savedAt})`;
+  assert.equal(stored.split(note).length - 1, 3);
+  assert.doesNotMatch(stored, /Edited/);
+  assert.equal(checks.length, 1);
+  assert.deepEqual(batches, [ids]);
+
+  const mixed = await getNode(KEY, ['3:2', '1:4', '4:2', '9:9'], { store, now: 601000 });
+  assert.deepEqual(mixed.match(/\[FRAME\] "[^"]+" #\d+:\d+/g), [
+    '[FRAME] "Edited" #3:2', '[FRAME] "Screen" #1:4', '[FRAME] "Edited" #4:2',
+  ]);
+  assert.match(mixed, /Node 9:9 not found/);
+  assert.equal(checks.length, 2);
+  assert.deepEqual(batches, [ids, ['3:2', '4:2', '9:9']]);
+  const index = JSON.parse(readFileSync(path('index.json'), 'utf8'));
+  assert.deepEqual(Object.keys(index), [...ids, '3:2', '4:2'].map((id) => `${id}@2`));
+  assert.deepEqual(index['1:4@2'], {
+    name: 'Screen', depth: 2, lastModified: fixture.lastModified, savedAt: saved.savedAt, file: '1-4.depth2.json',
+  });
+  assert.equal(index['I1:2;3:4@2'].file, 'I1-2-3-4.depth2.json');
+  assert.equal(index['3:2@2'].lastModified, state.lastModified);
+  for (const ext of ['json', 'md']) {
+    assert.throws(() => readFileSync(path(`9-9.depth2.${ext}`)), { code: 'ENOENT' });
+  }
+});
+
+test('fresh with a store refetches every node even with a valid cache; depth is part of the key', async (t) => {
+  const { root, checks, batches, state } = stubNodes(t);
+  const store = join(root, 'notes');
+  const snap = (depth) => JSON.parse(readFileSync(join(store, KEY, `1-4.depth${depth}.json`), 'utf8'));
+  const ids = ['1:4', '2:0'];
+  await getNode(KEY, ids, { store, now: 1000 });
+  assert.equal(snap(2).savedAt, '1970-01-01T00:00:01.000Z');
+  state.name = 'Refetched';
+  const fresh = await getNode(KEY, ids, { store, now: 2000, fresh: true });
+  assert.doesNotMatch(fresh, /stored snapshot|cache hit/);
+  assert.equal(checks.length, 2);
+  assert.deepEqual(batches, [ids, ids]);
+  assert.equal(snap(2).savedAt, '1970-01-01T00:00:02.000Z');
+  assert.equal(snap(2).data.nodes['1:4'].document.name, 'Refetched');
+  assert.match(readFileSync(join(store, KEY, '1-4.depth2.md'), 'utf8'), /Refetched/);
+
+  state.depth = '1';
+  await getNode(KEY, ids[0], { store, depth: 1, now: 3000 });
+  assert.equal(checks.length, 2, 'depth miss still uses the TTL metadata cache');
+  assert.deepEqual(batches, [ids, ids, [ids[0]]]);
+  assert.equal(snap(1).depth, 1);
+  assert.equal(snap(2).depth, 2);
+  const index = JSON.parse(readFileSync(join(store, KEY, 'index.json'), 'utf8'));
+  assert.equal(index['1:4@1'].depth, 1);
+  assert.equal(index['1:4@2'].savedAt, snap(2).savedAt);
+});
 
 test('three cold nodes share one metadata check and one fetch, then hit per-node cache entries', async (t) => {
   const { checks, batches } = stubNodes(t);

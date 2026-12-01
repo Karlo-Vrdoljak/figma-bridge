@@ -24,7 +24,8 @@ Have a node-id for what you need?
 ├─ NO  → mode=screens            (pages + frames + sizes, typically <2KB)
 │         → pick the frame id from the outline, then continue below
 │
-└─ YES → read this file before (in this workspace)?
+└─ YES → reusing design-spec values? Go straight to mode=node with your store.
+         Otherwise, read this file before (in this workspace)?
          ├─ YES → mode=changed first (fresh: true if checking for just-made edits)
          │          (tiny diff: +added ~modified -removed; first call saves a baseline)
          └─ then → mode=node, with the NARROWEST depth + fields that answer the question:
@@ -42,13 +43,14 @@ Need rendered pixels for a node you will actually use?
 Rules that keep tokens small:
 
 1. **Coarse → fine, always.** Screens before node; depth 1 before 2 before 3.
-2. **Never re-read to "refresh".** If you read this file earlier, `changed` tells you what moved;
-   re-read only the nodes the diff lists.
+2. **Refresh only what changed.** Use `changed` to find edits, then refetch only the affected
+   nodes. For stored snapshots pass `--fresh` (`fresh: true` in pi) on that node call.
 3. **Truncation means "ask narrower", not "fetch again".** Output caps at 50KB/2000 lines and spills
    the rest to a file path it names. When that happens, redo the call with a narrower `fields` or
    shallower `depth` — do not page through the spill file into context.
-4. **`images`/`variables` are the only modes that touch the disk or need a plan gate** — everything
-   else is read-only text.
+4. **Prefer a store for design-spec work.** Pass `--store <notes-dir>` (`store` in pi), or set
+   `FIGMA_BRIDGE_STORE`. Matches at the same depth skip Figma entirely, even after the file changes.
+   The store saves full `.md` and raw `.json` snapshots regardless of the requested fields.
 5. **Batch only the nodes you need.** When several IDs in the same file need the same depth and
    fields, pass them to one `node` call. Results follow your ID order.
 
@@ -62,6 +64,7 @@ figma({
   depth: 1,                // 1-3, default 2
   maxAge: 600,             // screens/node/changed: override metadata TTL (seconds)
   fresh: false,            // screens/node/changed: set true to force a metadata check
+  store: "notes/figma",    // node: persistent directory; fresh: true refetches and updates
   fields: "layout+text",   // node: all | layout+text | content | visuals | layout
   nodeIds: ["1:4"],        // images: defaults to the URL's node-id
   outDir: "assets",        // images: relative to the session cwd (default ./figma-assets)
@@ -75,7 +78,7 @@ figma({
 ```bash
 figma-bridge screens <fileKey|url>                     # outline: pages + frames
 figma-bridge changed <fileKey|url> [--depth 2]         # what changed since the last changed call
-figma-bridge node <fileKey|url> 1:4,2:0 --depth 1 --fields layout+text
+figma-bridge node <fileKey|url> 1:4,2:0 --depth 1 --fields layout+text --store ./notes/figma
 figma-bridge variables <fileKey|url> [--mode Dark]     # design tokens as CSS custom properties
 figma-bridge images <fileKey|url> <id1,id2> -o ./assets --format png --scale 2
 

@@ -47,7 +47,8 @@ export function createFigmaTool({ getScreens, getNode, getImages, getChanged, ge
       })),
       depth: Type.Optional(Type.Number({ description: 'Tree depth, 1-3 (default 2)' })),
       maxAge: Type.Optional(Type.Number({ minimum: 0, description: 'screens/node/changed: metadata TTL in seconds (0 always checks)' })),
-      fresh: Type.Optional(Type.Boolean({ description: 'screens/node/changed: force a metadata check' })),
+      fresh: Type.Optional(Type.Boolean({ description: 'screens/node/changed: force a metadata check; with a node store, refetch and update the snapshots' })),
+      store: Type.Optional(Type.String({ minLength: 1, description: 'mode=node: snapshot directory (relative to session cwd); defaults to FIGMA_BRIDGE_STORE' })),
       fields: Type.Optional(Type.Union(FIELD_PRESETS.map((preset) => Type.Literal(preset)), {
         description: 'Field preset for mode=node (default all); narrower presets save tokens',
       })),
@@ -105,7 +106,11 @@ export function createFigmaTool({ getScreens, getNode, getImages, getChanged, ge
 
       const figure = params.mode === 'screens'
         ? await getScreens(params.ref, cacheOptions)
-        : await getNode(params.ref, params.nodeId, { ...cacheOptions, fields: params.fields || 'all' });
+        : await getNode(params.ref, params.nodeId, {
+          ...cacheOptions,
+          fields: params.fields || 'all',
+          ...(params.store === undefined ? {} : { store: params.store.trim() ? resolve(cwd, params.store) : params.store }),
+        });
 
       const { text, truncation, fullOutputPath } = truncate(figure);
       return {

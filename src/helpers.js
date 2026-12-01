@@ -10,6 +10,7 @@ import {
 import { fetchFileTree, fetchNodes, fetchVariables, downloadImages, fileCacheDir } from './api.js';
 import { formatDesign, formatScreens, cacheNote } from './format.js';
 import { parseFigmaUrl, assertNodeId, assertDepth } from './url.js';
+import { openNodeStore } from './node-store.js';
 import { formatVariables } from './variables.js';
 import {
   collectNodes,
@@ -47,7 +48,9 @@ export async function getScreens(ref, { depth = 2, ...options } = {}) {
 
 // Progressive step 2: simplified subtrees in the requested order.
 // `ref` accepts a fileKey or URL; nodeId falls back to the URL's node-id.
-export async function getNode(ref, nodeId, { depth = 2, fields = 'all', ...options } = {}) {
+export async function getNode(ref, nodeId, {
+  depth = 2, fields = 'all', store = process.env.FIGMA_BRIDGE_STORE || undefined, ...options
+} = {}) {
   const parsed = parseFigmaUrl(ref);
   const requested = Array.isArray(nodeId) ? nodeId : nodeId ? [nodeId] : [];
   const ids = requested.length
@@ -56,14 +59,34 @@ export async function getNode(ref, nodeId, { depth = 2, fields = 'all', ...optio
   if (!ids.length) throw new Error('nodeId required (pass one or use a URL containing node-id)');
   // Resolve extractors before touching the network: an unknown --fields must fail fast.
   const extractors = resolveExtractors(fields);
-  const results = await fetchNodes(parsed.fileKey, ids, assertDepth(depth), options);
+  const d = assertDepth(depth);
+  const snapshots = store === undefined ? null : openNodeStore(store, parsed.fileKey, d);
+  const results = new Map();
+  const missing = new Set();
+  for (const id of new Set(ids)) {
+    const snapshot = options.fresh ? undefined : snapshots?.read(id);
+    if (snapshot) results.set(id, snapshot);
+    else missing.add(id);
+  }
+  if (missing.size) {
+    const fetchIds = [...missing];
+    const fetched = await fetchNodes(parsed.fileKey, fetchIds, d, { ...options, bypassCache: Boolean(snapshots && options.fresh) });
+    for (const [i, result] of fetched.entries()) results.set(fetchIds[i], result);
+  }
   const outputs = [];
-  for (const [index, { data, notFound, ...meta }] of results.entries()) {
+  for (const id of ids) {
+    const { data, notFound, ...meta } = results.get(id);
     if (notFound) {
-      outputs.push(`Node ${ids[index]} not found in ${parsed.fileKey} (deleted, or no access).`);
+      outputs.push(`Node ${id} not found in ${parsed.fileKey} (deleted, or no access).`);
       continue;
     }
     const design = await simplifyRawFigmaObject(data, extractors, { maxDepth: depth });
+    if (snapshots && missing.delete(id)) {
+      const lastModified = data.lastModified ?? meta.lastModified ?? null;
+      const savedAt = new Date(options.now ?? Date.now()).toISOString();
+      const full = fields === 'all' ? design : await simplifyRawFigmaObject(data, allExtractors, { maxDepth: depth });
+      snapshots.save(id, { lastModified, savedAt, data }, formatDesign(full, { meta: { lastModified } }));
+    }
     outputs.push(formatDesign(design, { meta }));
   }
   return outputs.join('\n\n');

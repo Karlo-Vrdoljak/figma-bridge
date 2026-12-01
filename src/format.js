@@ -2,8 +2,9 @@
 // Mimics the Framelink MCP YAML-ish output agents are already trained on,
 // with extra compaction: empty props omitted, long decimals rounded.
 
-// Shared wording for the cache marker: null when the response was not served from cache.
+// Shared provenance marker: null when the response came straight from Figma.
 export function cacheNote(meta) {
+  if (meta?.savedAt) return `stored snapshot (Figma lastModified ${meta.lastModified ?? 'unknown'}, saved ${meta.savedAt})`;
   if (!meta?.cached) return null;
   if (meta.unverified) return 'cache hit, unverified';
   if (meta.checkedSecondsAgo !== undefined) return `cache hit (checked ${meta.checkedSecondsAgo}s ago)`;
@@ -62,6 +63,7 @@ export function formatDesign(design, { meta } = {}) {
   lines.push(`NAME: ${JSON.stringify(design.name)}`);
   const note = cacheNote(meta);
   if (meta?.lastModified) lines.push(`LAST_MODIFIED: ${meta.lastModified}${note ? ` (${note})` : ''}`);
+  else if (meta?.savedAt) lines.push(`(${note})`);
 
   const styles = design.globalVars?.styles || {};
   const styleKeys = Object.keys(styles);
