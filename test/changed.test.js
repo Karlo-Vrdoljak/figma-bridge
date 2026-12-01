@@ -109,3 +109,19 @@ test('a corrupt snapshot falls back to a fresh baseline instead of crashing', as
   const out = await getChanged(KEY);
   assert.match(out, /baseline saved/, out);
 });
+
+test('changed checks Figma even inside the cache TTL, so a new revision is never hidden', async (t) => {
+  harness(t);
+  const state = { tree: tree('T1', [frame('1:4', 'Screen')]) };
+  let checks = 0;
+  globalThis.fetch = async (input) => {
+    if (String(input).includes('?depth=1')) checks++;
+    return json(state.tree);
+  };
+
+  await getChanged(KEY);
+  state.tree = tree('T2', [frame('1:4', 'Renamed')]);
+  const out = await getChanged(KEY);
+  assert.equal(checks, 2, 'each changed call checks lastModified');
+  assert.match(out, /Renamed/, out);
+});

@@ -222,3 +222,23 @@ test('an API error surfaces status and body slice, never the token', async (t) =
     },
   );
 });
+
+test('a missing node id is reported, not cached, and does not fail its batch', async (t) => {
+  harness(t);
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/frame.json', import.meta.url), 'utf8'));
+  let batches = 0;
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname === `/v1/files/${KEY}`) return json({ lastModified: fixture.lastModified });
+    batches++;
+    return json({ ...fixture, nodes: { '1:4': fixture.nodes['1:4'], '9:9': null } });
+  };
+
+  const [found, missing] = await fetchNodes(KEY, ['1:4', '9:9'], 2, { now: 1000 });
+  assert.equal(found.cached, false);
+  assert.equal(missing.notFound, true);
+  const again = await fetchNodes(KEY, ['1:4', '9:9'], 2, { now: 2000 });
+  assert.equal(again[0].cached, true);
+  assert.equal(again[1].notFound, true, 'the missing id is fetched again, never served from cache');
+  assert.equal(batches, 2);
+});

@@ -58,7 +58,11 @@ export async function getNode(ref, nodeId, { depth = 2, fields = 'all', ...optio
   const extractors = resolveExtractors(fields);
   const results = await fetchNodes(parsed.fileKey, ids, assertDepth(depth), options);
   const outputs = [];
-  for (const { data, ...meta } of results) {
+  for (const [index, { data, notFound, ...meta }] of results.entries()) {
+    if (notFound) {
+      outputs.push(`Node ${ids[index]} not found in ${parsed.fileKey} (deleted, or no access).`);
+      continue;
+    }
     const design = await simplifyRawFigmaObject(data, extractors, { maxDepth: depth });
     outputs.push(formatDesign(design, { meta }));
   }
@@ -70,7 +74,9 @@ export async function getNode(ref, nodeId, { depth = 2, fields = 'all', ...optio
 export async function getChanged(ref, { depth = 2, ...options } = {}) {
   const { fileKey } = parseFigmaUrl(ref);
   const d = assertDepth(depth);
-  const { data, ...cache } = await fetchFileTree(fileKey, d, options);
+  // A diff against a TTL-cached tree would record "no changes" without asking Figma,
+  // so `changed` always checks unless the caller passes an explicit max age.
+  const { data, ...cache } = await fetchFileTree(fileKey, d, { ...options, fresh: options.fresh ?? options.maxAge == null });
   const note = cacheNote(cache);
   const nodes = collectNodes(data);
   const dir = fileCacheDir(fileKey);

@@ -158,7 +158,10 @@ export async function fetchNodes(fileKey, nodeIds, depth = 2, options) {
     for (const id of ids.slice(start, end)) {
       const node = data.nodes && Object.hasOwn(data.nodes, id) ? data.nodes[id] : null;
       const nodeData = end - start === 1 ? data : { ...data, nodes: { [id]: node } };
-      results.set(id, missing.get(id).store(nodeData, meta.lastModified));
+      // A deleted or unknown id must not fail its batch or poison the cache.
+      results.set(id, node
+        ? missing.get(id).store(nodeData, meta.lastModified)
+        : { data: nodeData, cached: false, notFound: true, lastModified: meta.lastModified });
     }
     start = end;
   }
