@@ -35,6 +35,7 @@ function run(args, { workdir, cache, mode = 'ok', input } = {}) {
       ...process.env,
       FIGMA_API_KEY: 'stub-token',
       FIGMA_BRIDGE_CACHE_DIR: cacheDir,
+      FIGMA_BRIDGE_META_TTL: '600',
       FB_STUB_MODE: mode,
     },
   });
@@ -117,9 +118,15 @@ test('a warm cache keeps working when the network is down, marked unverified', (
   assert.equal(first.status, 0, first.stdout);
   assert.ok(!first.stdout.includes('unverified'), first.stdout);
 
-  const offline = run(['screens', 'FixtureKey1'], { cache, mode: 'down' });
-  assert.equal(offline.status, 0, offline.stderr);
-  assert.ok(offline.stdout.includes('(cache hit, unverified)'), offline.stdout);
+  const warm = run(['screens', 'FixtureKey1'], { cache, mode: 'down' });
+  assert.equal(warm.status, 0, warm.stderr);
+  assert.match(warm.stdout, /cache hit \(checked \d+s ago\)/);
+
+  for (const flags of [['--fresh'], ['--max-age', '0']]) {
+    const offline = run(['screens', ...flags, 'FixtureKey1'], { cache, mode: 'down' });
+    assert.equal(offline.status, 0, offline.stderr);
+    assert.match(offline.stdout, /\(cache hit, unverified\)/);
+  }
 });
 
 test('a cold cache with the network down still fails', () => {

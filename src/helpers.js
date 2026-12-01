@@ -38,41 +38,43 @@ function resolveExtractors(fields = 'all') {
 
 // Progressive step 1: list pages and top-level frames of a file.
 // `ref` accepts a fileKey or a full Figma URL.
-export async function getScreens(ref, { depth = 2 } = {}) {
+export async function getScreens(ref, { depth = 2, ...options } = {}) {
   const { fileKey } = parseFigmaUrl(ref);
-  const { data, cached, unverified } = await fetchFileTree(fileKey, assertDepth(depth));
-  const note = cacheNote({ cached, unverified });
-  return formatScreens(data) + (note ? `\n(${note})` : '');
+  const result = await fetchFileTree(fileKey, assertDepth(depth), options);
+  const note = cacheNote(result);
+  return formatScreens(result.data) + (note ? `\n(${note})` : '');
 }
 
 // Progressive step 2: simplified data for one node subtree.
 // `ref` accepts a fileKey or URL; nodeId falls back to the URL's node-id.
-export async function getNode(ref, nodeId, { depth = 2, fields = 'all' } = {}) {
+export async function getNode(ref, nodeId, { depth = 2, fields = 'all', ...options } = {}) {
   const parsed = parseFigmaUrl(ref);
   const id = nodeId || parsed.nodeId;
   if (!id) throw new Error('nodeId required (pass one or use a URL containing node-id)');
   // Resolve extractors before touching the network: an unknown --fields must fail fast.
   const extractors = resolveExtractors(fields);
-  const { data, cached, unverified, lastModified } = await fetchNode(parsed.fileKey, id, assertDepth(depth));
+  const { data, ...meta } = await fetchNode(parsed.fileKey, id, assertDepth(depth), options);
   const design = await simplifyRawFigmaObject(data, extractors, { maxDepth: depth });
-  return formatDesign(design, { meta: { lastModified, cached, unverified } });
+  return formatDesign(design, { meta });
 }
 
 // Incremental step: what changed in this file since the last `changed` call.
 // One depth-N fetch, then a local snapshot diff — only the delta reaches the agent.
-export async function getChanged(ref, { depth = 2 } = {}) {
+export async function getChanged(ref, { depth = 2, ...options } = {}) {
   const { fileKey } = parseFigmaUrl(ref);
   const d = assertDepth(depth);
-  const { data, lastModified } = await fetchFileTree(fileKey, d);
+  const { data, ...cache } = await fetchFileTree(fileKey, d, options);
+  const note = cacheNote(cache);
   const nodes = collectNodes(data);
   const dir = fileCacheDir(fileKey);
   const kind = `tree-d${d}`;
   const prev = loadSnapshot(dir, kind);
-  const meta = { lastModified, fetchedAt: new Date().toISOString(), depth: d, nodeCount: nodes.size };
+  const meta = { lastModified: cache.lastModified, fetchedAt: new Date().toISOString(), depth: d, nodeCount: nodes.size };
   saveSnapshot(dir, kind, { meta, nodes: Object.fromEntries(nodes) });
-  if (!prev) return formatBaseline({ fileKey, depth: d, meta });
-  const diff = diffSnapshots(new Map(Object.entries(prev.nodes)), nodes);
-  return formatChanged({ fileKey, depth: d, diff, prevMeta: prev.meta, meta });
+  const output = prev
+    ? formatChanged({ fileKey, depth: d, diff: diffSnapshots(new Map(Object.entries(prev.nodes)), nodes), prevMeta: prev.meta, meta })
+    : formatBaseline({ fileKey, depth: d, meta });
+  return output + (note ? `\n(${note})` : '');
 }
 
 // Design tokens: local variables rendered as CSS custom properties.

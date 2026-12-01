@@ -5,7 +5,9 @@
 // Shared wording for the cache marker: null when the response was not served from cache.
 export function cacheNote(meta) {
   if (!meta?.cached) return null;
-  return meta.unverified ? 'cache hit, unverified' : 'cache hit';
+  if (meta.unverified) return 'cache hit, unverified';
+  if (meta.checkedSecondsAgo !== undefined) return `cache hit (checked ${meta.checkedSecondsAgo}s ago)`;
+  return 'cache hit';
 }
 
 function val(v) {

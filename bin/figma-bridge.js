@@ -28,6 +28,8 @@ const USAGE = `figma-bridge — Figma design data for shell-only agents (no MCP,
   figma-bridge --version | -v     print the version
 
 Flags accept one or two dashes, so -o ./assets and --o ./assets are equivalent.
+For screens, node and changed: --max-age <seconds> overrides the 600s cache TTL
+(or FIGMA_BRIDGE_META_TTL); --fresh forces a metadata check.
 Full URLs are accepted everywhere: nodeId defaults to the URL's node-id.
 
 nodejs mode helpers: getScreens(ref), getNode(ref, nodeId?, opts),
@@ -49,15 +51,17 @@ async function main() {
     return;
   }
 
+  const cacheOptions = { maxAge: flags['max-age'], fresh: flags.fresh };
   switch (cmd) {
     case 'screens': {
       if (!pos[0]) throw new Error('usage: figma-bridge screens <fileKey|url>');
-      console.log(await getScreens(pos[0], { depth: flags.depth === true ? undefined : flags.depth }));
+      console.log(await getScreens(pos[0], { ...cacheOptions, depth: flags.depth === true ? undefined : flags.depth }));
       break;
     }
     case 'node': {
       if (!pos[0]) throw new Error('usage: figma-bridge node <fileKey|url> [nodeId]');
       console.log(await getNode(pos[0], pos[1], {
+        ...cacheOptions,
         depth: flags.depth === true ? undefined : flags.depth,
         fields: flags.fields || 'all',
       }));
@@ -65,7 +69,7 @@ async function main() {
     }
     case 'changed': {
       if (!pos[0]) throw new Error('usage: figma-bridge changed <fileKey|url>');
-      console.log(await getChanged(pos[0], { depth: flags.depth === true ? undefined : flags.depth }));
+      console.log(await getChanged(pos[0], { ...cacheOptions, depth: flags.depth === true ? undefined : flags.depth }));
       break;
     }
     case 'variables': {

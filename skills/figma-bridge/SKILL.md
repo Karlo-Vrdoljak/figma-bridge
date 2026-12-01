@@ -25,7 +25,7 @@ Have a node-id for what you need?
 │         → pick the frame id from the outline, then continue below
 │
 └─ YES → read this file before (in this workspace)?
-         ├─ YES → mode=changed first: is my picture of the file stale?
+         ├─ YES → mode=changed first (fresh: true if checking for just-made edits)
          │          (tiny diff: +added ~modified -removed; first call saves a baseline)
          └─ then → mode=node, with the NARROWEST depth + fields that answer the question:
                       ├─ implement layout + copy      → depth 1, fields layout+text
@@ -58,6 +58,8 @@ figma({
   ref: "<fileKey or full Figma URL>",
   nodeId: "1:4",          // node: defaults to the URL's node-id
   depth: 1,                // 1-3, default 2
+  maxAge: 600,             // screens/node/changed: override metadata TTL (seconds)
+  fresh: false,            // screens/node/changed: set true to force a metadata check
   fields: "layout+text",   // node: all | layout+text | content | visuals | layout
   nodeIds: ["1:4"],        // images: defaults to the URL's node-id
   outDir: "assets",        // images: relative to the session cwd (default ./figma-assets)
@@ -94,10 +96,12 @@ styles/colours appear under `GLOBAL_VARS`; node ids (`#1:4`) feed back into `nod
 
 ## Behaviour worth knowing
 
-- **Cache:** every call revalidates the file's `lastModified` (one metadata request). Unchanged file →
-  served from `~/.cache/figma-bridge` and marked `(cache hit)`. If that check fails but a copy exists,
-  the cached data is returned marked `(cache hit, unverified)` instead of erroring. `changed` keeps its
-  per-depth snapshots in the same directory. Override the location with `FIGMA_BRIDGE_CACHE_DIR`.
+- **Cache:** `screens`, `node` and `changed` reuse the last metadata check for 10 minutes by default.
+  `cache hit (checked Ns ago)` means no API request was needed. Use `--fresh` (`fresh: true` in pi)
+  when checking for recent edits, or `--max-age <seconds>` (`maxAge` in pi) to override
+  `FIGMA_BRIDGE_META_TTL` for one call. `0` checks every time. If the check fails, cached data is
+  marked `cache hit, unverified`. Cache and `changed` snapshots live in `~/.cache/figma-bridge`
+  unless `FIGMA_BRIDGE_CACHE_DIR` is set.
 - **Network and files:** both entry points call `api.figma.com` (the token never enters the model
   context) and, for `images`, write files into the directory you pass (default `./figma-assets`,
   owner-only permissions). A relative outDir that sneaks out of the project through a symlink is refused.

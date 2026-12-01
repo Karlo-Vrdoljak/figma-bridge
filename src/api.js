@@ -48,11 +48,42 @@ export function fileCacheDir(fileKey) {
   return cacheDir(assertFileKey(fileKey));
 }
 
+async function checkFileMeta(fileKey, dir, { maxAge, fresh, now = Date.now() } = {}) {
+  const ttl = maxAge ?? process.env.FIGMA_BRIDGE_META_TTL ?? 600;
+  const seconds = Number(ttl);
+  if ((typeof ttl !== 'number' && !(typeof ttl === 'string' && ttl.trim()))
+      || !Number.isFinite(seconds) || seconds < 0) {
+    throw new Error(`${maxAge == null ? 'FIGMA_BRIDGE_META_TTL' : '--max-age'} must be a non-negative number of seconds`);
+  }
+  const path = join(dir, 'meta-check.json');
+  if (!fresh && seconds > 0) {
+    try {
+      const { lastModified, checkedAt } = JSON.parse(readFileSync(path, 'utf8'));
+      const age = (now - checkedAt) / 1000;
+      if (typeof lastModified === 'string' && lastModified && Number.isFinite(checkedAt)
+          && age >= 0 && age < seconds) {
+        return { lastModified, checkedSecondsAgo: Math.floor(age) };
+      }
+    } catch { /* missing, unreadable or corrupt: check with Figma */ }
+  }
+
+  let lastModified;
+  try {
+    ({ lastModified } = await fetchFileMeta(fileKey));
+  } catch {
+    return { lastModified: null, unverified: true };
+  }
+  if (typeof lastModified === 'string' && lastModified) {
+    writeFileSync(path, JSON.stringify({ lastModified, checkedAt: now }), { mode: 0o600 });
+  }
+  return { lastModified };
+}
+
 // Fetch raw API JSON, reusing the cached copy when the file's lastModified is unchanged.
 // If the metadata check itself fails (offline, rate-limited, lost permission) the cached
 // copy is still served, flagged `unverified` so callers can say so instead of failing.
 // `kind` distinguishes endpoints (e.g. 'file-depth2', 'nodes-1:4-depth3').
-export async function fetchCached(fileKey, kind, path) {
+export async function fetchCached(fileKey, kind, path, options) {
   const dir = cacheDir(fileKey);
   const hash = createHash('sha1').update(kind).digest('hex').slice(0, 12);
   const rawPath = join(dir, `raw-${hash}.json`);
@@ -60,21 +91,16 @@ export async function fetchCached(fileKey, kind, path) {
   const cachedCopy = () => JSON.parse(readFileSync(rawPath, 'utf8'));
   const hasCache = existsSync(rawPath) && existsSync(metaPath);
 
-  let lastModified = null;
-  let metaChecked = false;
-  try {
-    const meta = await apiFetch(`/files/${fileKey}?depth=1`);
-    lastModified = meta.lastModified;
-    metaChecked = true;
-  } catch { /* offline or no permission — fall back to the local copy below */ }
+  const meta = await checkFileMeta(fileKey, dir, options);
+  const { lastModified } = meta;
 
   if (hasCache) {
     const cachedAt = readFileSync(metaPath, 'utf8');
-    if (!metaChecked) {
+    if (meta.unverified) {
       return { data: cachedCopy(), cached: true, unverified: true, lastModified: cachedAt };
     }
     if (cachedAt === lastModified) {
-      return { data: cachedCopy(), cached: true, lastModified };
+      return { data: cachedCopy(), cached: true, ...meta };
     }
   }
   const data = await apiFetch(path);
@@ -95,15 +121,16 @@ export async function fetchVariables(fileKey) {
   return apiFetch(`/files/${fileKey}/variables/local`);
 }
 
-export async function fetchFileTree(fileKey, depth = 2) {
-  return fetchCached(fileKey, `file-depth${depth}`, `/files/${fileKey}?depth=${depth}`);
+export async function fetchFileTree(fileKey, depth = 2, options) {
+  return fetchCached(fileKey, `file-depth${depth}`, `/files/${fileKey}?depth=${depth}`, options);
 }
 
-export async function fetchNode(fileKey, nodeId, depth = 2) {
+export async function fetchNode(fileKey, nodeId, depth = 2, options) {
   return fetchCached(
     fileKey,
     `nodes-${nodeId}-depth${depth}`,
-    `/files/${fileKey}/nodes?ids=${encodeURIComponent(nodeId)}&depth=${depth}`
+    `/files/${fileKey}/nodes?ids=${encodeURIComponent(nodeId)}&depth=${depth}`,
+    options,
   );
 }
 

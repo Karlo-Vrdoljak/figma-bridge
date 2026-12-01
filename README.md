@@ -144,8 +144,19 @@ EOF
 - Full Figma URLs are accepted everywhere — paste the link, no manual fileKey/nodeId extraction:
   `figma-bridge node 'https://www.figma.com/design/<key>/Name?node-id=1-4'`
 - `--fields` presets: `all` (default), `layout+text`, `content`, `visuals`, `layout`
-- Responses are cached per file and reused while `lastModified` is unchanged
 - Agent-facing docs: [skills/figma-bridge/SKILL.md](./skills/figma-bridge/SKILL.md)
+
+### Cache and freshness
+
+`screens`, `node` and `changed` reuse the last successful `lastModified` check for 10 minutes per
+file. Warm reads make no network requests during that window and report `cache hit (checked Ns ago)`.
+After expiry, one metadata check determines whether the cached data is still current. If the check
+fails, existing cached data is marked `cache hit, unverified`.
+
+- `FIGMA_BRIDGE_META_TTL` sets the window in seconds (default: `600`; `0` checks every time).
+- `--max-age <seconds>` overrides the window for one call (`maxAge` in pi).
+- `--fresh` (`fresh: true` in pi) forces a metadata check; use it to pick up recent edits immediately.
+  If the file is unchanged, it still uses the cached data.
 
 ## How it works
 

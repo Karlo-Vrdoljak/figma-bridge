@@ -99,6 +99,7 @@ test('cached raw JSON and downloaded images are written 0o600 (dirs 0o700)', { s
   const rawFile = readdirSync(keyDir).find((f) => f.startsWith('raw-') && f.endsWith('.json'));
   assert.ok(rawFile, 'raw cache file must exist');
   assert.equal(statSync(join(keyDir, rawFile)).mode & 0o777, 0o600, 'cached design data must be owner-only');
+  assert.equal(statSync(join(keyDir, 'meta-check.json')).mode & 0o777, 0o600, 'cached metadata must be owner-only');
 
   const outDir = join(root, 'proj');
   mkdirSync(outDir, { recursive: true });

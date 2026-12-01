@@ -30,7 +30,7 @@ measure() { # label, command...
 
 # The cache marker depends on whether the metadata check succeeded, so strip it from the
 # byte count: sizes must not drift with network conditions between rounds.
-strip_markers() { sed -E 's/\(cache hit(, unverified)?\)//g'; }
+strip_markers() { sed -E 's/\(cache hit(, unverified| \(checked [0-9]+s ago\))?\)//g'; }
 
 # Same as measure, but the script file is re-fed on stdin for every round: a redirect
 # applied once is consumed by round 1, so later rounds would benchmark an empty script.
@@ -52,7 +52,7 @@ report() { # label, space-separated times, bytes
   echo "$label | ${med}s | ${bytes}B | rounds: ${times}"
 }
 
-rtt_probe() { # median ms of 3 depth=1 metadata calls, the per-invocation cost the cache cannot remove
+rtt_probe() { # median ms of 3 depth=1 metadata calls, the cost of revalidation
   node -e "
     (async () => {
       const { readFileSync } = require('node:fs');

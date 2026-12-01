@@ -1,6 +1,7 @@
 // flags.js — argv parsing for the CLI: positionals plus long (--name) and short (-n) options.
 // The token after an option becomes its value unless it is missing or itself option-like,
-// in which case the option is boolean. A lone "-" is treated as a value, not an option.
+// in which case the option is boolean. --fresh is always boolean.
+// A lone "-" is treated as a value, not an option.
 
 const OPTION = /^--?([A-Za-z][\w-]*)$/;
 
@@ -16,7 +17,7 @@ export function parseFlags(args) {
       continue;
     }
     const next = args[i + 1];
-    if (next !== undefined && !optionLike(next)) {
+    if (m[1] !== 'fresh' && next !== undefined && !optionLike(next)) {
       flags[m[1]] = next;
       i++;
     } else {

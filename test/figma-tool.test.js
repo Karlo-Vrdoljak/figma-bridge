@@ -54,6 +54,15 @@ test('mode=node defaults depth to 2 and fields to all', async () => {
   assert.deepEqual(calls.node[1], ['KEY1', undefined, { depth: 1, fields: 'layout+text' }]);
 });
 
+test('cached modes forward optional freshness controls', async () => {
+  const { tool, calls } = harness();
+  for (const mode of ['screens', 'node', 'changed']) {
+    await tool.execute('id', { mode, ref: 'KEY1', maxAge: 0, fresh: true });
+    assert.equal(calls[mode][0].at(-1).maxAge, 0);
+    assert.equal(calls[mode][0].at(-1).fresh, true);
+  }
+});
+
 test('mode=images resolves outDir against the session cwd and reports saved files', async () => {
   const { tool, calls } = harness();
   const res = await tool.execute('id', { mode: 'images', ref: 'KEY1', nodeIds: ['1:4'], outDir: 'assets', format: 'svg' }, null, null, { cwd: '/tmp/proj' });
